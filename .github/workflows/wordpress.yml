@@ -1,0 +1,53 @@
+name: WordPress OVH
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: Déployer le thème sur OVH
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/build-theme.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bdx-insights-wordpress
+          path: |
+            build/bdx-insights.zip
+            build/bdx-insights.tar.gz
+          if-no-files-found: error
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.deploy) || (github.event_name == 'push' && vars.OVH_AUTO_DEPLOY == 'true'))
+    runs-on: ubuntu-24.04
+    environment: ovh-production
+    concurrency:
+      group: wordpress-ovh-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: bdx-insights-wordpress
+          path: build
+      - run: bash scripts/check-dns.sh
+      - name: Installer et vérifier le thème
+        env:
+          OVH_HOST: ${{ vars.OVH_SSH_HOST }}
+          OVH_PORT: ${{ vars.OVH_SSH_PORT }}
+          OVH_USER: ${{ vars.OVH_SSH_USER }}
+          WP_ROOT: ${{ vars.OVH_WORDPRESS_ROOT }}
+          OVH_KEY: ${{ secrets.OVH_SSH_PRIVATE_KEY }}
+          OVH_KNOWN_HOSTS: ${{ secrets.OVH_SSH_KNOWN_HOSTS }}
+        run: bash scripts/deploy-ovh.sh
